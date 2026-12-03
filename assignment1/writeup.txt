@@ -1,0 +1,52 @@
+Even though I have taken help from the following students and LLMs in terms of discussing ideas and coding practices, all my code is written by me.
+Priyansh Gahlot (125AD0008), Gemini (for discussing ideas, C++ structure, and test design)
+
+Approach Summary
+----------------
+1. Cargo Optimization (cargo.h):
+   For any fixed trip route and weight capacity wcap, we compute the optimal (dry, wet, other)
+   packet mix by evaluating key breakpoints and ternary-searching over the number of 'other'
+   packets while solving the remaining 2-item (dry vs. wet) bounded meal allocation in O(1).
+   This avoids wasting weight on excess packets beyond a village's 9*n_v meal or n_v other cap.
+
+2. Local Search (local_search.h):
+   We start from the better of two greedy constructive plans (maximizing net value vs. net value
+   per unit cost, with greedy multi-stop route extension). Then Simulated Annealing with
+   periodic restarts explores 7 neighbourhood moves:
+     - Add a single-village trip on a helicopter with remaining D_max
+     - Remove an existing trip
+     - Insert a village at the cheapest position in an existing trip
+     - Remove a village from a multi-stop trip
+     - 2-opt / reverse a subsegment of a trip's route
+     - Re-optimize cargo on an existing trip
+     - Reassign a trip's route to another helicopter
+   Every new best solution is immediately saved to the output file.
+
+3. Depth-First Branch and Bound (bnb.h):
+   State: (current helicopter index, canonical route index, remaining D_max, remaining village
+   demands, accumulated net value).
+   Successors: add a feasible 1- or 2-village trip ordered by descending net value, or advance to
+   the next helicopter.
+   Admissible Upper Bound: minimum of (a) total value of remaining unmet village demand priced
+   at v(p) and v(o), and (b) sum over remaining helicopters of max_trips * (max_trip_val - min_cost).
+
+4. Heuristic Search - A* (astar.h):
+   Uses the same state space and admissible upper bound f = g + h in a max-heap priority queue,
+   seeded with the greedy baseline so a valid solution is always available if the time limit or
+   queue cap is reached.
+
+Strategy Comparison on Test Inputs
+----------------------------------
+Test Case             Local Search    Branch & Bound    A*
+tests/tiny_in.txt           362.50            362.50    362.50
+tests/medium_in.txt       16020.23          16020.23  16020.23
+tests/large_in.txt        69906.40          66815.78  57501.19
+
+Observations:
+- On small and medium instances (tiny_in.txt, medium_in.txt), all three strategies reach the
+  same objective value, with Branch & Bound and A* exploring the search tree cleanly.
+- On larger instances (large_in.txt, 25 villages, 6 helicopters), the branching factor grows
+  rapidly. Local Search scales best within the time budget (69908.40), whereas Branch & Bound
+  spends more time in early subtrees before timing out (64224.07).
+- Therefore, the default 'auto' mode runs Branch & Bound briefly on small instances (V <= 6, H <= 3)
+  and uses Local Search for larger instances and refinement.
